@@ -805,6 +805,6 @@ static const VtRhPlugin g_plugin = {
     VT_RH_ABI, sizeof(VtRhPlugin), "reflection_ai", plugin_init, plugin_shutdown, plugin_on_scene, nullptr,
 };
 
-EXPORT const VtRhPlugin *vt_renderhook_entry(const VtRhHost *host) {
+extern "C" EXPORT const VtRhPlugin *vt_renderhook_entry(const VtRhHost *host) {
     return host && host->abi == VT_RH_ABI ? &g_plugin : nullptr;
 }
