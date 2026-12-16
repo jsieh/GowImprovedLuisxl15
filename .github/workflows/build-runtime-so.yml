@@ -1,0 +1,105 @@
+name: Build custom Android runtime .so files
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: custom-android-runtime-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      NDK_ZIP: android-ndk-r29-linux.zip
+      OPT: -O2
+      SOURCE_DIR: source/GOD-OF-WAR-HD-COLLECTION-ANDROID-PORT-main
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract customized v0.1.5 source
+        shell: bash
+        run: |
+          set -euo pipefail
+          unzip -q gow-renderhook-modmenu-0.1.5.zip -d source
+          test -f "$SOURCE_DIR/runtime/vitart/gxm_vk.cpp"
+          test -f "$SOURCE_DIR/runtime/vitart/render_hook.cpp"
+
+      - name: Cache Android NDK r29
+        id: ndk-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/ndk
+          key: android-ndk-r29-linux-v1
+
+      - name: Download Android NDK r29
+        if: steps.ndk-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/ndk"
+          curl -fL --retry 3 -o "/tmp/$NDK_ZIP" "https://dl.google.com/android/repository/$NDK_ZIP"
+          unzip -q "/tmp/$NDK_ZIP" -d "$HOME/ndk"
+          test -d "$HOME/ndk/android-ndk-r29"
+
+      - name: Configure NDK environment
+        shell: bash
+        run: |
+          echo "ANDROID_NDK=$HOME/ndk/android-ndk-r29" >> "$GITHUB_ENV"
+          echo "$HOME/ndk/android-ndk-r29" >> "$GITHUB_PATH"
+
+      - name: Cache shaderc
+        uses: actions/cache@v4
+        with:
+          path: |
+            source/GOD-OF-WAR-HD-COLLECTION-ANDROID-PORT-main/build/shaderc/libs
+            source/GOD-OF-WAR-HD-COLLECTION-ANDROID-PORT-main/build/shaderc/include
+          key: shaderc-ndk-r29-${{ hashFiles('source/GOD-OF-WAR-HD-COLLECTION-ANDROID-PORT-main/scripts/build-android-runtime.sh') }}
+
+      - name: Adapt runtime build script for Linux
+        working-directory: source/GOD-OF-WAR-HD-COLLECTION-ANDROID-PORT-main
+        shell: bash
+        run: sed -i 's#ndk-build\.cmd#ndk-build#g' scripts/build-android-runtime.sh
+
+      - name: Build libvitart.so
+        working-directory: source/GOD-OF-WAR-HD-COLLECTION-ANDROID-PORT-main
+        shell: bash
+        run: |
+          set -euo pipefail
+          JOBS="$(nproc)" REFAZ=1 bash scripts/build-android-runtime.sh
+          test -s build/lib/libvitart.so
+          readelf -h build/lib/libvitart.so | grep -E 'Class:.*ELF64|Machine:.*AArch64'
+
+      - name: Build Vulkan shim and driver hooks
+        working-directory: source/GOD-OF-WAR-HD-COLLECTION-ANDROID-PORT-main
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/build-android-vkshim.sh
+          for lib in libvkshim.so libhook_impl.so libmain_hook.so libfile_redirect_hook.so libgsl_alloc_hook.so; do
+            test -s "build/lib/$lib"
+            readelf -h "build/lib/$lib" | grep -q 'Machine:.*AArch64'
+          done
+
+      - name: Build renderhook plugins
+        working-directory: source/GOD-OF-WAR-HD-COLLECTION-ANDROID-PORT-main
+        shell: bash
+        run: |
+          set -euo pipefail
+          for src in examples/renderhook/*.c; do bash scripts/build-renderhook.sh "$src"; done
+          test -n "$(find build/renderhook -maxdepth 1 -name '*.so' -print -quit)"
+
+      - name: Publish runtime libraries
+        uses: actions/upload-artifact@v4
+        with:
+          name: gow-runtime-so-android-arm64
+          if-no-files-found: error
+          path: |
+            source/GOD-OF-WAR-HD-COLLECTION-ANDROID-PORT-main/build/lib/*.so
+            source/GOD-OF-WAR-HD-COLLECTION-ANDROID-PORT-main/build/renderhook/*.so
+            source/GOD-OF-WAR-HD-COLLECTION-ANDROID-PORT-main/build/vkshim/nomes.txt
