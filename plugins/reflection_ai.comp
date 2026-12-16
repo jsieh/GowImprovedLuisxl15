@@ -1,0 +1,33 @@
+#version 450
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0) uniform sampler2D uScene;
+layout(set = 0, binding = 1) uniform sampler2D uFloorMask;
+layout(set = 0, binding = 2, rgba8) writeonly uniform image2D uOutput;
+
+layout(push_constant) uniform Params {
+    float horizon;
+    float strength;
+} pc;
+
+void main() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(uOutput);
+    if (any(greaterThanEqual(pixel, size))) return;
+
+    vec2 uv = (vec2(pixel) + 0.5) / vec2(size);
+    vec4 scene = texture(uScene, uv);
+    float floorConfidence = texture(uFloorMask, uv).r;
+    float reflectedY = 2.0 * pc.horizon - uv.y;
+
+    if (uv.y <= pc.horizon || reflectedY < 0.0 || floorConfidence < 0.08) {
+        imageStore(uOutput, pixel, scene);
+        return;
+    }
+
+    vec3 reflected = texture(uScene, vec2(uv.x, reflectedY)).rgb;
+    float edgeFade = smoothstep(pc.horizon, pc.horizon + 0.08, uv.y);
+    float distanceFade = 1.0 - smoothstep(pc.horizon + 0.15, 1.0, uv.y);
+    float mixAmount = clamp(floorConfidence * pc.strength * edgeFade * distanceFade, 0.0, 0.85);
+    imageStore(uOutput, pixel, vec4(mix(scene.rgb, reflected, mixAmount), scene.a));
+}

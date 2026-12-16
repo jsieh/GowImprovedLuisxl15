@@ -1,4 +1,4 @@
-name: Build custom Android runtime .so files
+name: Build custom Android runtime libraries and DLL plugins
 
 on:
   workflow_dispatch:
@@ -26,7 +26,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          unzip -q gow-renderhook-modmenu-0.1.5.zip -d source
+          curl -fL --retry 3 \
+            -o /tmp/gow-renderhook-modmenu-0.1.5.zip \
+            https://raw.githubusercontent.com/jsieh/GowImprovedLuisxl15/af660b1922eb448cbe1f0cebacb3cb20fc7187df/gow-renderhook-modmenu-0.1.5.zip
+          echo "5b0dfff2d36e5b8543a62e298efd46d981d369f122ef46fe501df01bceb813c4  /tmp/gow-renderhook-modmenu-0.1.5.zip" | sha256sum --check
+          unzip -q /tmp/gow-renderhook-modmenu-0.1.5.zip -d source
+          python "$GITHUB_WORKSPACE/scripts/apply-runtime-dll.py" "$SOURCE_DIR"
           test -f "$SOURCE_DIR/runtime/vitart/gxm_vk.cpp"
           test -f "$SOURCE_DIR/runtime/vitart/render_hook.cpp"
 
@@ -94,6 +99,52 @@ jobs:
           for src in examples/renderhook/*.c; do bash scripts/build-renderhook.sh "$src"; done
           test -n "$(find build/renderhook -maxdepth 1 -name '*.so' -print -quit)"
 
+      - name: Build example DLL plugin
+        working-directory: source/GOD-OF-WAR-HD-COLLECTION-ANDROID-PORT-main
+        shell: bash
+        run: |
+          set -euo pipefail
+          PLUGIN_NAME=example PLUGIN_PREFIX= PLUGIN_EXT=.dll PLUGIN_DEST_DIR=data/dll OUT=build/dll \
+            bash scripts/build-renderhook.sh examples/renderhook/rh_demo.c
+          test -s build/dll/example.dll
+          readelf -h build/dll/example.dll | grep -q 'Machine:.*AArch64'
+
+      - name: Export ADE20K model and stage ONNX Runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check --no-cache-dir \
+            torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --disable-pip-version-check --no-cache-dir \
+            transformers==4.48.3 onnx==1.17.0
+          python "$GITHUB_WORKSPACE/scripts/export_ade20k_onnx.py"
+
+          mkdir -p "$SOURCE_DIR/build/onnxruntime"
+          curl -fL --retry 3 \
+            -o /tmp/onnxruntime-android-1.22.0.aar \
+            https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.22.0/onnxruntime-android-1.22.0.aar
+          echo "04a4617a9c797cf49225595e45b5546081cb34c86ac817581141577d3b7dbfe2  /tmp/onnxruntime-android-1.22.0.aar" | sha256sum --check
+          unzip -q /tmp/onnxruntime-android-1.22.0.aar -d "$SOURCE_DIR/build/onnxruntime"
+          cp "$SOURCE_DIR/build/onnxruntime/jni/arm64-v8a/libonnxruntime.so" "$SOURCE_DIR/build/dll/"
+          cp "$GITHUB_WORKSPACE/plugins/reflection_ai.comp" "$SOURCE_DIR/build/dll/"
+          cp "$GITHUB_WORKSPACE/plugins/reflection_ai.cpp" "$SOURCE_DIR/examples/renderhook/rh_reflection_ai.cpp"
+
+      - name: Build ADE20K reflection DLL
+        working-directory: source/GOD-OF-WAR-HD-COLLECTION-ANDROID-PORT-main
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s build/shaderc/libs/c++_static/arm64-v8a/libshaderc.a
+          PLUGIN_NAME=reflection_ai PLUGIN_PREFIX= PLUGIN_EXT=.dll PLUGIN_DEST_DIR=data/dll \
+            PLUGIN_INCLUDE_DIRS=build/onnxruntime/headers:build/shaderc/include \
+            PLUGIN_EXTRA_LIBS=build/shaderc/libs/c++_static/arm64-v8a/libshaderc.a OUT=build/dll \
+            bash scripts/build-renderhook.sh examples/renderhook/rh_reflection_ai.cpp
+          test -s build/dll/reflection_ai.dll
+          test -s build/dll/model.onnx
+          test -s build/dll/reflection_ai.comp
+          test -s build/dll/libonnxruntime.so
+          readelf -h build/dll/reflection_ai.dll | grep -q 'Machine:.*AArch64'
+
       - name: Publish runtime libraries
         uses: actions/upload-artifact@v4
         with:
@@ -102,4 +153,8 @@ jobs:
           path: |
             source/GOD-OF-WAR-HD-COLLECTION-ANDROID-PORT-main/build/lib/*.so
             source/GOD-OF-WAR-HD-COLLECTION-ANDROID-PORT-main/build/renderhook/*.so
+            source/GOD-OF-WAR-HD-COLLECTION-ANDROID-PORT-main/build/dll/*.dll
+            source/GOD-OF-WAR-HD-COLLECTION-ANDROID-PORT-main/build/dll/model.onnx
+            source/GOD-OF-WAR-HD-COLLECTION-ANDROID-PORT-main/build/dll/reflection_ai.comp
+            source/GOD-OF-WAR-HD-COLLECTION-ANDROID-PORT-main/build/dll/libonnxruntime.so
             source/GOD-OF-WAR-HD-COLLECTION-ANDROID-PORT-main/build/vkshim/nomes.txt
