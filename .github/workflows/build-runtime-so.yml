@@ -180,9 +180,11 @@ jobs:
         run: |
           set -euo pipefail
           bash scripts/build-android-vkshim.sh
-          for lib in libvulkan.so libhook_impl.so libmain_hook.so libfile_redirect_hook.so libgsl_alloc_hook.so; do
-            test -s "build/lib/$lib"
-            readelf -h "build/lib/$lib" | grep -q 'Machine:.*AArch64'
+          # o script novo gera libvkshim.so (libvulkan.so foi removido de proposito)
+          for lib in libvkshim.so libhook_impl.so libmain_hook.so libfile_redirect_hook.so libgsl_alloc_hook.so; do
+            test -s "build/lib/$lib" || { echo "::error::build/lib/$lib nao foi gerado"; ls -l build/lib; exit 1; }
+            readelf -h "build/lib/$lib" > /tmp/elf.txt
+            grep -q 'Machine:.*AArch64' /tmp/elf.txt
           done
           bash scripts/build-android-pfs.sh || echo "::warning::libpfs_extrair.so gagal dibuild (hanya dipakai installer; yang di APK asli tetap dipakai)"
 
@@ -209,6 +211,7 @@ jobs:
             '3. Di <folder game>/data/vitart_options.ini tambahkan:  renderhook=librh_menu.so' \
             '4. Edit <folder game>/data/pbr.ini (post=1) memakai nilai ringan:' \
             '   ssao=1.0 bloom=0.25 tonemap=0.4 dof=0 god_rays=0 grain=0 chromatic_aberration=0 sharpen=0.25 grade=0' \
+            '5. Kalau reflection=1 di vitart_options.ini, atur kekuatan pantulan lewat pbr.ini:  ssr=0.4  (0 = mati, max 1)' \
             > out/CARA-PASANG.txt
 
       - name: Pasang .so ke APK dan tanda tangani
@@ -243,4 +246,4 @@ jobs:
           name: shaderc-build-log
           if-no-files-found: ignore
           path: proj/build/shaderc/build.log
-          
+  
