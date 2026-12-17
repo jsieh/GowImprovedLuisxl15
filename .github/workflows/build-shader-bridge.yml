@@ -1,0 +1,39 @@
+name: Build RenderHook shader bridge ARM64
+on:
+  workflow_dispatch:
+  push:
+    branches: [solid-memory]
+    paths:
+      - 'shader-bridge/**'
+      - '.github/workflows/build-shader-bridge.yml'
+permissions:
+  contents: read
+jobs:
+  bridge:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download Android NDK r29
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 -o /tmp/android-ndk-r29-linux.zip https://<scrubbed-url-domain>/android/repository/android-ndk-r29-linux.zip
+          unzip -q /tmp/android-ndk-r29-linux.zip -d "$RUNNER_TEMP"
+          echo "ANDROID_NDK=$RUNNER_TEMP/android-ndk-r29" >> "$GITHUB_ENV"
+      - name: Compile and validate bridge
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash shader-bridge/build-bridge.sh
+          test -s shader-bridge/out/libgow_shader_bridge.so
+          readelf -h shader-bridge/out/libgow_shader_bridge.so | grep -q 'Machine:.*AArch64'
+          for symbol in gow_bridge_start gow_bridge_frame gow_bridge_stop; do
+            readelf -Ws shader-bridge/out/libgow_shader_bridge.so | grep -q "$symbol"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gow-shader-bridge-arm64
+          path: |
+            shader-bridge/out/libgow_shader_bridge.so
+            shader-bridge/shader-config/*.ini
+          if-no-files-found: error
