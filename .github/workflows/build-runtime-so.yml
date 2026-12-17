@@ -149,16 +149,4 @@ jobs:
           name: gow-modmenu-all
           if-no-files-found: error
           path: out/
-:
-          name: gow-build
-          if-no-files-found: error
-          path: out/
-
-      - name: Upload log shaderc (kalau ada)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: shaderc-build-log
-          if-no-files-found: ignore
-          path: proj/build/shaderc/build.log
-  
+          
