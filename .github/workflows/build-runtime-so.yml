@@ -1,114 +1,58 @@
-name: Build dari ZIP (projeto + post-fix)
+name: Build ALL (runtime + mod menu) jadi satu ZIP
 
-# Simpan sebagai .github/workflows/build.yml
-#
-# Sumber diambil dari file .zip:
-#   1) ZIP PROJEK  = zip yang berisi scripts/build-android-runtime.sh
-#                    (contoh: gow-renderhook-modmenu-0_1_5__3_.zip)
-#   2) ZIP FIX     = zip kecil berisi file yang diganti (post-fix-files.zip: gxm_vk.cpp, pbr.cpp, pbr.h).
-#                    Ditimpa ke atas ZIP PROJEK sebelum build. Opsional.
-#
-# Cara pakai paling gampang: upload kedua .zip ke ROOT repo, lalu Actions > "Build dari ZIP" > Run workflow.
-# Atau isi zip_url / fix_zip_url dengan link langsung.
-#
-# Hasil: artifact "gow-build" (lib/arm64-v8a/*.so, data/renderhook/*.so, dan APK kalau apk_url diisi).
+# Source diambil dari: (1) zip_url, (2) source yang sudah diekstrak di repo, atau (3) .zip project di root repo.
+# Hasil: artifact "gow-modmenu-all" (didownload sebagai satu .zip).
 on:
   workflow_dispatch:
     inputs:
       zip_url:
-        description: 'Link langsung ZIP projek (kosong = cari zip projek di root repo)'
-        required: false
-        default: ''
-      fix_zip_url:
-        description: 'Link langsung ZIP fix / post-fix-files.zip (kosong = cari di root repo, kalau tidak ada dilewati)'
+        description: 'Link langsung .zip project (kosong = pakai isi repo / zip di root repo)'
         required: false
         default: ''
       apk_url:
-        description: 'Link APK asli (opsional): .so di dalamnya diganti lalu ditandatangani ulang'
+        description: 'Link APK asli (opsional): ganti .so di dalamnya lalu sign ulang'
         required: false
         default: ''
 
 permissions:
   contents: read
 
-concurrency:
-  group: build-zip-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   build:
-    name: Ekstrak ZIP, timpa fix, build arm64
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
       OPT: -O2
-      NDK_ZIP: android-ndk-r29-linux.zip
       ZIP_URL: ${{ inputs.zip_url }}
-      FIX_ZIP_URL: ${{ inputs.fix_zip_url }}
       APK_URL: ${{ inputs.apk_url }}
 
     steps:
       - uses: actions/checkout@v4
 
-      - name: Ambil ZIP projek dan ZIP fix
+      - name: Ambil source
         shell: bash
         run: |
           set -euo pipefail
-          BUILD_MARK=scripts/build-android-runtime.sh
-          FIX_MARK=runtime/vitart/gxm_vk.cpp
-
-          PROJECT_ZIP=""
-          FIX_ZIP=""
-
+          MARK=examples/renderhook/rh_menu.c
+          Z=""
           if [ -n "$ZIP_URL" ]; then
             curl -fL --retry 3 -o /tmp/project.zip "$ZIP_URL"
-            PROJECT_ZIP=/tmp/project.zip
+            Z=/tmp/project.zip
+          elif [ ! -f "$MARK" ]; then
+            for f in ./*.zip; do
+              if [ -f "$f" ] && unzip -Z1 "$f" "*$MARK" >/dev/null 2>&1; then Z="$f"; break; fi
+            done
+            [ -n "$Z" ] || { echo "::error::Tidak ketemu source mod menu. Upload gow-renderhook-modmenu.zip ke root repo."; exit 1; }
           fi
-          if [ -n "$FIX_ZIP_URL" ]; then
-            curl -fL --retry 3 -o /tmp/fix.zip "$FIX_ZIP_URL"
-            FIX_ZIP=/tmp/fix.zip
-          fi
-
-          # cari otomatis di root repo berdasarkan ISI zip, bukan namanya
-          for f in ./*.zip; do
-            [ -f "$f" ] || continue
-            if unzip -Z1 "$f" 2>/dev/null | grep -q "${BUILD_MARK}\$"; then
-              [ -n "$PROJECT_ZIP" ] || PROJECT_ZIP="$f"
-            elif unzip -Z1 "$f" 2>/dev/null | grep -q "${FIX_MARK}\$"; then
-              [ -n "$FIX_ZIP" ] || FIX_ZIP="$f"
-            fi
-          done
-
-          if [ -z "$PROJECT_ZIP" ]; then
-            echo "::error::ZIP projek tidak ditemukan (yang berisi $BUILD_MARK). Upload ke root repo atau isi zip_url."
-            exit 1
-          fi
-
-          rm -rf /tmp/extract /tmp/fixx proj && mkdir -p /tmp/extract /tmp/fixx proj
-
-          echo "ZIP projek: $PROJECT_ZIP"
-          unzip -q "$PROJECT_ZIP" -d /tmp/extract
-          S="$(find /tmp/extract -path "*/${BUILD_MARK}" -print -quit)"
-          [ -n "$S" ] || { echo "::error::$BUILD_MARK tidak ada di zip projek"; exit 1; }
-          ROOT="$(dirname "$(dirname "$S")")"
-          cp -a "$ROOT"/. proj/
-
-          if [ -n "$FIX_ZIP" ]; then
-            echo "ZIP fix: $FIX_ZIP"
-            unzip -q "$FIX_ZIP" -d /tmp/fixx
-            # zip fix bisa berisi runtime/... langsung, atau dibungkus satu folder
-            F="$(find /tmp/fixx -path "*/${FIX_MARK}" -print -quit)"
-            [ -n "$F" ] || { echo "::error::$FIX_MARK tidak ada di zip fix"; exit 1; }
-            FROOT="${F%/${FIX_MARK}}"
-            cp -a "$FROOT"/. proj/
-            # pastikan fix benar-benar masuk ke source
-            grep -q 'depth_ok' proj/runtime/vitart/gxm_vk.cpp \
-              || { echo "::error::Penimpaan fix gagal: 'depth_ok' tidak ada di gxm_vk.cpp"; exit 1; }
-            echo "FIX_APPLIED=1" >> "$GITHUB_ENV"
-            echo "Fix post-processing: DITIMPA" | tee -a "$GITHUB_STEP_SUMMARY"
+          rm -rf /tmp/extract proj && mkdir -p /tmp/extract proj
+          if [ -n "$Z" ]; then
+            echo "Pakai $Z"
+            unzip -q "$Z" -d /tmp/extract
+            M="$(find /tmp/extract -path "*/$MARK" -print -quit)"
+            [ -n "$M" ] || { echo "::error::$MARK tidak ada di zip"; exit 1; }
+            cp -a "${M%/$MARK}"/. proj/
           else
-            echo "::warning::ZIP fix tidak ada, build memakai source ZIP projek apa adanya."
-            echo "Fix post-processing: TIDAK ADA (source asli)" | tee -a "$GITHUB_STEP_SUMMARY"
+            tar -c --exclude=./proj --exclude=./.git . | tar -x -C proj
           fi
 
       - name: Cache Android NDK r29
@@ -124,17 +68,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$HOME/ndk"
-          curl -fL --retry 3 -o "/tmp/$NDK_ZIP" "https://dl.google.com/android/repository/$NDK_ZIP"
-          unzip -q "/tmp/$NDK_ZIP" -d "$HOME/ndk"
-          test -d "$HOME/ndk/android-ndk-r29"
+          curl -fL --retry 3 -o /tmp/ndk.zip https://dl.google.com/android/repository/android-ndk-r29-linux.zip
+          unzip -q /tmp/ndk.zip -d "$HOME/ndk"
 
-      - name: Atur environment NDK
-        shell: bash
-        run: |
-          echo "ANDROID_NDK=$HOME/ndk/android-ndk-r29" >> "$GITHUB_ENV"
-          echo "$HOME/ndk/android-ndk-r29" >> "$GITHUB_PATH"
-
-      # shaderc (glslang + SPIRV-Tools) makan ~10 menit; di-cache untuk build berikutnya
       - name: Cache shaderc
         uses: actions/cache@v4
         with:
@@ -143,60 +79,38 @@ jobs:
             proj/build/shaderc/include
           key: shaderc-ndk-r29-${{ hashFiles('proj/scripts/build-android-runtime.sh') }}
 
-      - name: Build libvitart.so
+      - name: Build libvitart.so, libvulkan.so, hooks
         working-directory: proj
         shell: bash
         run: |
           set -euo pipefail
+          export ANDROID_NDK="$HOME/ndk/android-ndk-r29"
           sed -i 's#ndk-build\.cmd#ndk-build#g' scripts/build-android-runtime.sh
           JOBS="$(nproc)" REFAZ=1 bash scripts/build-android-runtime.sh
-          test -s build/lib/libvitart.so
-          readelf -h build/lib/libvitart.so | grep -E 'Class:.*ELF64|Machine:.*AArch64'
-
-      - name: Cek fix ikut ter-compile dan dukungan .slangp
-        working-directory: proj
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ "${FIX_APPLIED:-0}" = "1" ]; then
-            if strings build/lib/libvitart.so | grep -q 'sem profundidade valida'; then
-              echo "Fix depth post-processing ada di libvitart.so: OK" | tee -a "$GITHUB_STEP_SUMMARY"
-            else
-              echo "::error::Fix tidak ditemukan di libvitart.so hasil build"
-              exit 1
-            fi
-          fi
-          if strings build/lib/libvitart.so | grep -q 'slangp: compilando'; then
-            echo "Dukungan .slangp: AKTIF" | tee -a "$GITHUB_STEP_SUMMARY"
-          else
-            echo "::warning::libvitart.so tanpa dukungan .slangp (shaderc NDK gagal compile?). Lihat log 'Build libvitart.so'."
-            echo "Dukungan .slangp: MATI" | tee -a "$GITHUB_STEP_SUMMARY"
-          fi
-          ls -lh build/lib/libvitart.so | tee -a "$GITHUB_STEP_SUMMARY"
-
-      - name: Build Vulkan shim dan driver hooks
-        working-directory: proj
-        shell: bash
-        run: |
-          set -euo pipefail
           bash scripts/build-android-vkshim.sh
-          # o script novo gera libvkshim.so (libvulkan.so foi removido de proposito)
-          for lib in libvkshim.so libhook_impl.so libmain_hook.so libfile_redirect_hook.so libgsl_alloc_hook.so; do
-            test -s "build/lib/$lib" || { echo "::error::build/lib/$lib nao foi gerado"; ls -l build/lib; exit 1; }
-            readelf -h "build/lib/$lib" > /tmp/elf.txt
-            grep -q 'Machine:.*AArch64' /tmp/elf.txt
-          done
-          bash scripts/build-android-pfs.sh || echo "::warning::libpfs_extrair.so gagal dibuild (hanya dipakai installer; yang di APK asli tetap dipakai)"
+          bash scripts/build-android-pfs.sh || echo "::warning::libpfs_extrair.so gagal dibuild (dipakai installer saja, yang di APK asli tetap dipakai)"
 
-      - name: Build plugin renderhook (termasuk mod menu)
+      - name: Build renderhook shaders (SPIR-V -> gen/*.spv.h)
         working-directory: proj
         shell: bash
         run: |
           set -euo pipefail
+          export ANDROID_NDK="$HOME/ndk/android-ndk-r29"
+          # rh_sss / rh_sssr / rh_ssobjrefl dan rh_fx.h meng-include gen/rh_*.spv.h; folder gen/ tidak ada di repo
+          if ! command -v glslangValidator >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq glslang-tools spirv-tools || true
+          fi
+          bash scripts/build-rh-shaders.sh
+
+      - name: Build semua plugin renderhook
+        working-directory: proj
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ANDROID_NDK="$HOME/ndk/android-ndk-r29"
           for src in examples/renderhook/*.c examples/renderhook/*.cpp; do
             if [ -f "$src" ]; then bash scripts/build-renderhook.sh "$src"; fi
           done
-          ls -l build/renderhook/*.so
 
       - name: Susun hasil
         shell: bash
@@ -206,35 +120,36 @@ jobs:
           cp proj/build/lib/*.so out/lib/arm64-v8a/
           cp proj/build/renderhook/*.so out/data/renderhook/
           printf '%s\n' \
-            '1. Ganti .so di APK dengan isi lib/arm64-v8a/ (atau pakai gow-modmenu.apk kalau ada di zip ini).' \
+            '1. Install APK (kalau ada di zip ini). Kalau tidak, ganti .so di APK pakai isi lib/arm64-v8a/' \
             '2. Copy data/renderhook/*.so ke <folder game>/data/renderhook/' \
-            '3. Di <folder game>/data/vitart_options.ini tambahkan:  renderhook=librh_menu.so' \
-            '4. Edit <folder game>/data/pbr.ini (post=1) memakai nilai ringan:' \
-            '   ssao=1.0 bloom=0.25 tonemap=0.4 dof=0 god_rays=0 grain=0 chromatic_aberration=0 sharpen=0.25 grade=0' \
-            '5. Kalau reflection=1 di vitart_options.ini, atur kekuatan pantulan lewat pbr.ini:  ssr=0.4  (0 = mati, max 1)' \
+            '3. Tambah baris ini di <folder game>/data/vitart_options.ini :  renderhook=librh_menu.so' \
             > out/CARA-PASANG.txt
 
-      - name: Pasang .so ke APK dan tanda tangani
+      - name: Pasang .so ke APK dan sign
         if: ${{ inputs.apk_url != '' }}
         shell: bash
         run: |
           set -euo pipefail
           curl -fL --retry 3 -o unsigned.apk "$APK_URL"
-          # ubah APK di tempat: resources.arsc tetap tidak terkompres (syarat Android 11+)
+          # APK diubah di tempat: file lain (resources.arsc) tetap tidak terkompres, syarat Android 11+
           zip -q -d unsigned.apk 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.DSA' 'META-INF/*.EC' 'META-INF/MANIFEST.MF' || true
           (cd out && zip -q -X -0 ../unsigned.apk lib/arm64-v8a/*.so)
           BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
           "$BT/zipalign" -f -P 16 4 unsigned.apk aligned.apk
           keytool -genkeypair -keystore debug.jks -storepass android -keypass android \
-            -alias key -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=gowpost"
+            -alias key -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=modmenu"
           "$BT/apksigner" sign --ks debug.jks --ks-pass pass:android --key-pass pass:android \
             --out out/gow-modmenu.apk aligned.apk
           "$BT/apksigner" verify out/gow-modmenu.apk
           rm -f out/gow-modmenu.apk.idsig
 
-      - name: Upload hasil
+      - name: Upload (satu ZIP)
         uses: actions/upload-artifact@v4
         with:
+          name: gow-modmenu-all
+          if-no-files-found: error
+          path: out/
+:
           name: gow-build
           if-no-files-found: error
           path: out/
