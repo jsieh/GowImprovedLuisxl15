@@ -1,0 +1,43 @@
+name: Stage RenderHook shader integration
+on:
+  workflow_dispatch:
+  push:
+    branches: [solid-memory]
+    paths:
+      - 'shader-bridge/**'
+      - '.github/workflows/stage-renderhook-integration.yml'
+permissions:
+  contents: read
+jobs:
+  stage:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract RenderHook project
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p extracted
+          unzip -q gow-renderhook-modmenu-0.1.5_8.zip -d extracted
+          marker="$(find extracted -type f -path '*/scripts/build-renderhook.sh' -print -quit)"
+          test -n "$marker" || { echo '::error::Missing build-renderhook.sh'; exit 1; }
+          root="${marker%/scripts/build-renderhook.sh}"
+          echo "RENDERHOOK_SRC=$PWD/$root" >> "$GITHUB_ENV"
+      - name: Stage bridge sources and configs
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash shader-bridge/integrate-renderhook.sh "$RENDERHOOK_SRC"
+          bash shader-bridge/check-host-hooks.sh "$RENDERHOOK_SRC" | tee hook-scan.txt
+          if grep -q 'HOST_HOOK=missing' hook-scan.txt; then
+            echo '::warning::No bridge callbacks wired into original RenderHook yet. Stage-only, not an enabled runtime shader.'
+          fi
+      - name: Upload source integration and scan
+        uses: actions/upload-artifact@v4
+        with:
+          name: gow-renderhook-integration-source
+          path: |
+            extracted/**/shader-bridge/
+            extracted/**/data/shader-config/
+            hook-scan.txt
+          if-no-files-found: error
