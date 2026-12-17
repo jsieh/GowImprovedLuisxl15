@@ -188,6 +188,16 @@ jobs:
           done
           bash scripts/build-android-pfs.sh || echo "::warning::libpfs_extrair.so gagal dibuild (hanya dipakai installer; yang di APK asli tetap dipakai)"
 
+      - name: Compile shader plugin efek (GLSL ke SPIR-V)
+        working-directory: proj
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq glslang-tools spirv-tools
+          bash scripts/build-rh-shaders.sh
+          ls -l examples/renderhook/gen/
+
       - name: Build plugin renderhook (termasuk mod menu)
         working-directory: proj
         shell: bash
@@ -207,11 +217,16 @@ jobs:
           cp proj/build/renderhook/*.so out/data/renderhook/
           printf '%s\n' \
             '1. Ganti .so di APK dengan isi lib/arm64-v8a/ (atau pakai gow-modmenu.apk kalau ada di zip ini).' \
+            '   PENTING: libvitart.so baru wajib dipakai, plugin efek butuh profundidade dari host.' \
             '2. Copy data/renderhook/*.so ke <folder game>/data/renderhook/' \
             '3. Di <folder game>/data/vitart_options.ini tambahkan:  renderhook=librh_menu.so' \
-            '4. Edit <folder game>/data/pbr.ini (post=1) memakai nilai ringan:' \
-            '   ssao=1.0 bloom=0.25 tonemap=0.4 dof=0 god_rays=0 grain=0 chromatic_aberration=0 sharpen=0.25 grade=0' \
-            '5. Kalau reflection=1 di vitart_options.ini, atur kekuatan pantulan lewat pbr.ini:  ssr=0.4  (0 = mati, max 1)' \
+            '   (menu MOD di layar: tap MOD, lalu tap baris plugin untuk ON/OFF. Atau satu plugin saja, mis. renderhook=librh_sssr.so)' \
+            '4. Plugin efek (semua ada config sendiri, dibuat otomatis di <folder game>/data/renderhook/<nama>.ini):' \
+            '   librh_sssr.so       SSSR  - pantulan screen-space stokastik     config: rh_sssr.ini' \
+            '   librh_sss.so        SSS   - bayangan screen-space               config: rh_sss.ini' \
+            '   librh_ssobjrefl.so  SSObjectReflection - cahaya sekitar objek dipantulkan   config: rh_ssobjrefl.ini' \
+            '5. Supaya tidak dobel dengan efek bawaan host, di vitart_options.ini set: reflection=0 dan screen_space_shadow=0' \
+            '   (pbr.ini post=1 tidak perlu; plugin dapat profundidade dari host sendiri)' \
             > out/CARA-PASANG.txt
 
       - name: Pasang .so ke APK dan tanda tangani
