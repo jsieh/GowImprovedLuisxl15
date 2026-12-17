@@ -209,7 +209,7 @@ jobs:
             '1. Ganti .so di APK dengan isi lib/arm64-v8a/ (atau pakai gow-modmenu.apk kalau ada di zip ini).' \
             '2. Copy data/renderhook/*.so ke <folder game>/data/renderhook/' \
             '3. Di <folder game>/data/vitart_options.ini tambahkan:  renderhook=librh_menu.so' \
-            '4. Edit <folder game>/data/pbr.ini (post=1) memakai nilai ringan:' \
+            '4. Shadow SSR/space berjalan tanpa post=1. post=1 di pbr.ini hanya untuk filter post-processing tambahan (opsional):' \
             '   ssao=1.0 bloom=0.25 tonemap=0.4 dof=0 god_rays=0 grain=0 chromatic_aberration=0 sharpen=0.25 grade=0' \
             '5. Runtime membuat reflection=1 dan screen_space_shadow=1 di vitart_options.ini jika belum ada; ubah ke 0 untuk mematikan.' \
             '   Atur kekuatan pantulan lewat pbr.ini:  ssr=0.4  (0 = mati, max 1)' \
