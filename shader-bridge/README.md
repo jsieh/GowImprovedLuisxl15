@@ -1,17 +1,16 @@
-# RenderHook shader bridge (solid-memory)
+# RenderHook shader bridge for solid-memory
 
-Phase 1 implementation: versioned C ABI and dispatcher for three separate Android arm64 `.so` plugins. Each plugin has its own `.ini` config. The bridge is NOT yet wired into the RenderHook source inside `gow-renderhook-modmenu-0.1.5_8.zip`; building this bridge alone does not enable graphics effects.
+A versioned C plugin ABI and Android ARM64 dynamic library dispatcher are implemented in `include/` and `src/`. Three independent shader configs are under `shader-config/`.
 
-## Build
-Set `ANDROID_NDK` to the installed Android NDK directory and run `bash shader-bridge/build-bridge.sh` from the repository root. Output: `shader-bridge/out/libgow_shader_bridge.so`.
+## Staging into the extracted RenderHook ZIP source
+Run `bash shader-bridge/integrate-renderhook.sh /path/to/extracted/project` after extraction; it verifies both RenderHook build scripts, stages bridge sources under `project/shader-bridge/`, and installs per-plugin .ini files in `project/data/shader-config/`.
 
-## Integration contract
-1. Integrate `src/gow_shader_bridge.c` into the existing RenderHook's Vulkan rendering build, or link to its compiled `.so` and call the functions from the render thread.
-2. After renderer initialization call `gow_bridge_start(game_data_dir)` where `game_data_dir` contains `renderhook/*.so` and `shader-config/*.ini`.
-3. During native Vulkan command recording (before command buffer submission), supply a **valid** `GowShaderFrame` to `gow_bridge_frame`.
-4. At renderer shutdown, after pending GPU work has completed, call `gow_bridge_stop()`.
-5. Do not pass fake depth, normal, or color views. Do not load untrusted plugin binaries.
+`bash shader-bridge/check-host-hooks.sh /path/to/extracted/project` lists probable graphics hook locations. It reports `HOST_HOOK=missing` until actual renderer calls are wired up. This staging does **not** automatically modify unknown Vulkan callbacks.
 
-Planned module names: `libgow_ssobjectreflection.so`, `libgow_sssr.so`, `libgow_sss.so`.
+## Bridge build
+`ANDROID_NDK=/path/to/android-ndk-r29 bash shader-bridge/build-bridge.sh` produces `out/libgow_shader_bridge.so` (ARM64).
 
-**Remaining work**: inspect and patch actual ZIP RenderHook integration points, expand ABI to image layouts, projection/view transforms, lighting inputs, Vulkan descriptors and synchronization, implement each shader pipeline, and evaluate on-device. SSObjectReflection is designed separately from SSR/SSSR. No visual effect is claimed to work in this stage.
+## Integration still required for working graphics
+The existing RenderHook ZIP needs inspected to locate its accurate Vulkan init, frame-recording, and shutdown hooks. Wire `gow_bridge_start()`, `gow_bridge_frame()`, and `gow_bridge_stop()` there using valid Vulkan handles, proper image layouts, synchronization and render resources. Expand ABI for depth/normal, matrices and light information before implementing shader effects. Do not report visual effects or independent SSSR/SSS/SSObjectReflection .so as working until produced and validated.
+
+Selected plugin filenames: `libgow_ssobjectreflection.so`, `libgow_sssr.so`, `libgow_sss.so`. Config files: `ssobjectreflection.ini`, `sssr.ini`, `sss.ini`.
