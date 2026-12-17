@@ -7,9 +7,10 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 PROJECT="$(cd "$PROJECT" && pwd)"
 test -f "$PROJECT/scripts/build-renderhook.sh" || { echo 'ERROR: RenderHook source marker missing (scripts/build-renderhook.sh)' >&2; exit 1; }
 test -f "$PROJECT/scripts/build-android-runtime.sh" || { echo 'ERROR: Android runtime source marker missing' >&2; exit 1; }
-mkdir -p "$PROJECT/shader-bridge/include" "$PROJECT/shader-bridge/src" "$PROJECT/data/renderhook" "$PROJECT/data/shader-config"
+mkdir -p "$PROJECT/shader-bridge/include" "$PROJECT/shader-bridge/src" "$PROJECT/data/shader-config"
 cp "$HERE"/include/*.h "$PROJECT/shader-bridge/include/"
 cp "$HERE"/src/*.c "$PROJECT/shader-bridge/src/"
+cp "$HERE"/renderhook-integration.h "$PROJECT/shader-bridge/"
 cp "$HERE"/shader-config/*.ini "$PROJECT/data/shader-config/"
 cat > "$PROJECT/shader-bridge/INTEGRATION_STATUS.txt" <<'EOF'
 Bridge ABI and dispatch source staged in extracted RenderHook project.
