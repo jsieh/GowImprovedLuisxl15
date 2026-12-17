@@ -211,7 +211,8 @@ jobs:
             '3. Di <folder game>/data/vitart_options.ini tambahkan:  renderhook=librh_menu.so' \
             '4. Edit <folder game>/data/pbr.ini (post=1) memakai nilai ringan:' \
             '   ssao=1.0 bloom=0.25 tonemap=0.4 dof=0 god_rays=0 grain=0 chromatic_aberration=0 sharpen=0.25 grade=0' \
-            '5. Kalau reflection=1 di vitart_options.ini, atur kekuatan pantulan lewat pbr.ini:  ssr=0.4  (0 = mati, max 1)' \
+            '5. Runtime membuat reflection=1 dan screen_space_shadow=1 di vitart_options.ini jika belum ada; ubah ke 0 untuk mematikan.' \
+            '   Atur kekuatan pantulan lewat pbr.ini:  ssr=0.4  (0 = mati, max 1)' \
             > out/CARA-PASANG.txt
 
       - name: Pasang .so ke APK dan tanda tangani
